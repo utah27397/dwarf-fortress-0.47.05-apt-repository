@@ -1,0 +1,64 @@
+# Dwarf Fortress 0.47.05 APT Repository
+
+Static APT repository for the Debian packages published by these projects:
+
+- [Dwarf Fortress 0.47.05 packaging](https://github.com/utah27397/dwarf-fortress-0.47.05-linux-x86_64-packaging)
+- [DFHack 0.47.05-r8 packaging](https://github.com/utah27397/dfhack-0.47.05r8-linux-x86_64-packaging)
+- [DFHack scripts backport packaging](https://github.com/utah27397/dfhack-scripts-backport-0.47.05r8-linux-packaging)
+- [Dwarf Therapist v41.2.5 packaging](https://github.com/utah27397/dwarf-therapist-v41.2.5-linux-x86_64-packaging)
+
+The GitHub Pages workflow downloads each project's latest release, verifies its
+package name, architecture, and internal dependency constraints, builds standard
+`pool/` and `dists/` trees, and publishes them. It runs after relevant changes,
+on demand, and daily so new package releases are picked up automatically. If an
+input contains multiple builds of a package, the newest one according to Debian
+version ordering is published.
+
+## Install
+
+After the repository is published and an APT signing key is configured, install
+the public key as `/etc/apt/keyrings/df04705-packaging.asc`, then add:
+
+```text
+deb [arch=amd64 signed-by=/etc/apt/keyrings/df04705-packaging.asc] https://utah27397.github.io/dwarf-fortress-0.47.05-apt-repository stable main
+```
+
+Update APT and install the package set:
+
+```sh
+sudo apt update
+sudo apt install dwarf-fortress-0.47.05 dfhack-0.47.05+r8 \
+  dfhack-scripts-backport-0.47.05+r8 dwarf-therapist-v41.2.5
+```
+
+For an intentionally unsigned deployment, add `trusted=yes` to the source
+options instead. Signed metadata is strongly preferred.
+
+## Build Locally
+
+The build requires `apt-ftparchive`, `dpkg-scanpackages`, `gzip`, and `xz`.
+Fetching releases also requires the GitHub CLI.
+
+```sh
+make fetch
+make check
+```
+
+To build from packages already present in the parent workspace:
+
+```sh
+make check PACKAGE_DIR=..
+```
+
+The generated repository is written to `public/`. Set `APT_SIGNING_KEY_ID` to a
+GnuPG secret-key fingerprint to also produce `InRelease` and `Release.gpg`.
+
+## Signing and Pages
+
+Create a dedicated signing key, export its public key for users, and store its
+ASCII-armored secret key in the `APT_SIGNING_KEY` GitHub Actions secret. The
+workflow imports that key only in the ephemeral Actions runner.
+
+Configure GitHub Pages to use **GitHub Actions** as its source. The workflow can
+then be started manually, and its daily schedule will keep the repository in
+sync with the four latest releases.

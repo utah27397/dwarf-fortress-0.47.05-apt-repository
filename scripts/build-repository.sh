@@ -1,0 +1,111 @@
+#!/bin/sh
+set -eu
+
+package_dir=${1:-packages}
+output_dir=${2:-public}
+config_file=${PACKAGES_CONFIG:-config/packages.tsv}
+release_config=${RELEASE_CONFIG:-config/apt-ftparchive.conf}
+
+for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gzip xz; do
+    command -v "$command" >/dev/null 2>&1 || {
+        echo "$command is required" >&2
+        exit 1
+    }
+done
+
+[ -d "$package_dir" ] || {
+    echo "package directory does not exist: $package_dir" >&2
+    exit 1
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/apt-repository.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+mkdir -p "$tmp/pool/main" "$tmp/dists/stable/main/binary-amd64" "$tmp/dists/stable/main/binary-all"
+: > "$tmp/package-versions.tsv"
+
+expected_count=0
+while IFS="$(printf '\t')" read -r package repository architecture; do
+    case "$package" in
+        ''|'#'*) continue ;;
+    esac
+    expected_count=$((expected_count + 1))
+    found=0
+    selected_deb=
+    selected_version=
+    for deb in "$package_dir"/*.deb; do
+        [ -f "$deb" ] || continue
+        actual_package=$(dpkg-deb -f "$deb" Package)
+        actual_architecture=$(dpkg-deb -f "$deb" Architecture)
+        if [ "$actual_package" = "$package" ] && [ "$actual_architecture" = "$architecture" ]; then
+            found=$((found + 1))
+            actual_version=$(dpkg-deb -f "$deb" Version)
+            if [ -z "$selected_deb" ] || dpkg --compare-versions "$actual_version" gt "$selected_version"; then
+                selected_deb=$deb
+                selected_version=$actual_version
+            fi
+        fi
+    done
+    if [ "$found" -eq 0 ]; then
+        echo "found no $package ($architecture) package" >&2
+        exit 1
+    fi
+    echo "selected $package $selected_version ($architecture)"
+    cp "$selected_deb" "$tmp/pool/main/"
+    printf '%s\t%s\n' "$package" "$selected_version" >> "$tmp/package-versions.tsv"
+done < "$config_file"
+
+actual_count=$(find "$tmp/pool/main" -maxdepth 1 -type f -name '*.deb' | wc -l)
+if [ "$actual_count" -ne "$expected_count" ]; then
+    echo "package filenames collide: expected $expected_count files, copied $actual_count" >&2
+    exit 1
+fi
+
+for deb in "$tmp"/pool/main/*.deb; do
+    depends=$(dpkg-deb -f "$deb" Depends 2>/dev/null || true)
+    [ -n "$depends" ] || continue
+    printf '%s\n' "$depends" | tr ',|' '\n\n' | while IFS= read -r dependency; do
+        dependency=$(printf '%s' "$dependency" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        dependency_name=$(printf '%s' "$dependency" | sed 's/[[:space:](].*//; s/:any$//')
+        selected_dependency_version=$(awk -F '\t' -v name="$dependency_name" \
+            '$1 == name { print $2; exit }' "$tmp/package-versions.tsv")
+        [ -n "$selected_dependency_version" ] || continue
+
+        constraint=$(printf '%s' "$dependency" | sed -n 's/^[^(]*(\([^)]*\)).*$/\1/p')
+        [ -n "$constraint" ] || continue
+        operator=$(printf '%s' "$constraint" | awk '{ print $1 }')
+        required_version=$(printf '%s' "$constraint" | awk '{ print $2 }')
+        if ! dpkg --compare-versions "$selected_dependency_version" "$operator" "$required_version"; then
+            owner=$(dpkg-deb -f "$deb" Package)
+            echo "$owner dependency is not satisfied by the selected package: $dependency" >&2
+            echo "selected $dependency_name version: $selected_dependency_version" >&2
+            exit 1
+        fi
+    done
+done
+
+(cd "$tmp" && dpkg-scanpackages --multiversion pool/main /dev/null) > "$tmp/Packages.all"
+
+awk -v RS='' -v ORS='\n\n' '$0 ~ /(^|\n)Architecture: (amd64|all)(\n|$)/' \
+    "$tmp/Packages.all" > "$tmp/dists/stable/main/binary-amd64/Packages"
+awk -v RS='' -v ORS='\n\n' '$0 ~ /(^|\n)Architecture: all(\n|$)/' \
+    "$tmp/Packages.all" > "$tmp/dists/stable/main/binary-all/Packages"
+
+for packages in "$tmp"/dists/stable/main/binary-*/Packages; do
+    gzip -n -9 -c "$packages" > "$packages.gz"
+    xz -9 -c "$packages" > "$packages.xz"
+done
+
+(cd "$tmp" && apt-ftparchive -c "$OLDPWD/$release_config" release dists/stable) \
+    > "$tmp/dists/stable/Release"
+
+if [ -n "${APT_SIGNING_KEY_ID:-}" ]; then
+    gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" \
+        --output "$tmp/dists/stable/Release.gpg" --detach-sign "$tmp/dists/stable/Release"
+    gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" --clearsign \
+        --output "$tmp/dists/stable/InRelease" "$tmp/dists/stable/Release"
+fi
+
+rm "$tmp/Packages.all" "$tmp/package-versions.tsv"
+rm -rf "$output_dir"
+mv "$tmp" "$output_dir"
+trap - EXIT HUP INT TERM
