@@ -53,6 +53,18 @@ make check PACKAGE_DIR=..
 The generated repository is written to `public/`. Set `APT_SIGNING_KEY_ID` to a
 GnuPG secret-key fingerprint to also produce `InRelease` and `Release.gpg`.
 
+## Restore a Signing Key
+
+Import an armored private-key backup into the dedicated local signing keyring:
+
+```sh
+./scripts/import-signing-key-backup.sh ~/df04705-signing-private.asc
+```
+
+The default keyring is `~/.local/share/df04705-apt-signing`. To restore into a
+different keyring, pass its path as the second argument. The backup remains in
+its original location and must be retained in encrypted offline storage.
+
 ## Signing and Pages
 
 Create a dedicated signing key, export its public key for users, and store its
