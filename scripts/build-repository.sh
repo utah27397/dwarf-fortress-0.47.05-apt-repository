@@ -7,6 +7,7 @@ config_file=${PACKAGES_CONFIG:-config/packages.tsv}
 release_config=${RELEASE_CONFIG:-config/apt-ftparchive.conf}
 signature_dir=${SIGNATURE_DIR:-signatures}
 public_key=${PUBLIC_KEY:-keys/df04705-signing-public.asc}
+source_list=${SOURCE_LIST:-config/df04705-packaging.sources}
 
 for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gpg gpgv gzip xz; do
     command -v "$command" >/dev/null 2>&1 || {
@@ -23,6 +24,10 @@ done
     echo "public signing key does not exist or is unreadable: $public_key" >&2
     exit 1
 }
+[ -r "$source_list" ] || {
+    echo "APT source definition does not exist or is unreadable: $source_list" >&2
+    exit 1
+}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/apt-repository.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
@@ -30,6 +35,7 @@ mkdir -p "$tmp/pool/main" "$tmp/dists/stable/main/binary-amd64" "$tmp/dists/stab
 : > "$tmp/package-versions.tsv"
 gpg --batch --yes --dearmor --output "$tmp/signing-key.gpg" "$public_key"
 cp "$public_key" "$tmp/df04705-signing-public.asc"
+cp "$source_list" "$tmp/df04705-packaging.sources"
 
 expected_count=0
 while IFS="$(printf '\t')" read -r package repository architecture; do
