@@ -21,16 +21,15 @@ Unsigned or changed release assets cause the publication build to fail.
 Add the repository and install the package set:
 
 ```sh
-echo 'deb [arch=amd64 trusted=yes] https://utah27397.github.io/dwarf-fortress-0.47.05-apt-repository stable main' \
-  | sudo tee /etc/apt/sources.list.d/df04705-packaging.list
+curl -fsSL https://utah27397.github.io/dwarf-fortress-0.47.05-apt-repository/df04705-packaging.sources \
+  | sudo tee /etc/apt/sources.list.d/df04705-packaging.sources > /dev/null
 sudo apt update
 sudo apt install dwarf-fortress-0.47.05 dfhack-0.47.05+r8 \
   dfhack-scripts-backport-0.47.05+r8 dwarf-therapist-v41.2.5
 ```
 
-The source currently uses `Trusted: yes` because the repository `Release`
-metadata is not signed. The packages have independently verifiable detached
-signatures, but APT does not enforce those signatures during installation.
+The source definition embeds the repository public key. APT verifies the signed
+`InRelease` metadata and every indexed package checksum during installation.
 
 Detached package signatures and the public key are published with the APT
 repository. Verify a downloaded package independently with:

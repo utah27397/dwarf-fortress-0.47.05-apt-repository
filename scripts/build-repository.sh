@@ -9,6 +9,11 @@ signature_dir=${SIGNATURE_DIR:-signatures}
 public_key=${PUBLIC_KEY:-keys/df04705-signing-public.asc}
 source_list=${SOURCE_LIST:-config/df04705-packaging.sources}
 
+if [ "${REQUIRE_RELEASE_SIGNATURES:-0}" = 1 ] && [ -z "${APT_SIGNING_KEY_ID:-}" ]; then
+    echo "APT_SIGNING_KEY_ID is required for this build" >&2
+    exit 1
+fi
+
 for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gpg gpgv gzip xz; do
     command -v "$command" >/dev/null 2>&1 || {
         echo "$command is required" >&2
@@ -120,10 +125,19 @@ done
     > "$tmp/dists/stable/Release"
 
 if [ -n "${APT_SIGNING_KEY_ID:-}" ]; then
-    gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" \
-        --output "$tmp/dists/stable/Release.gpg" --detach-sign "$tmp/dists/stable/Release"
-    gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" --clearsign \
-        --output "$tmp/dists/stable/InRelease" "$tmp/dists/stable/Release"
+    if [ -n "${APT_SIGNING_PASSPHRASE:-}" ]; then
+        printf '%s' "$APT_SIGNING_PASSPHRASE" | gpg --batch --yes \
+            --pinentry-mode loopback --passphrase-fd 0 --local-user "$APT_SIGNING_KEY_ID" \
+            --output "$tmp/dists/stable/Release.gpg" --detach-sign "$tmp/dists/stable/Release"
+        printf '%s' "$APT_SIGNING_PASSPHRASE" | gpg --batch --yes \
+            --pinentry-mode loopback --passphrase-fd 0 --local-user "$APT_SIGNING_KEY_ID" \
+            --output "$tmp/dists/stable/InRelease" --clearsign "$tmp/dists/stable/Release"
+    else
+        gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" \
+            --output "$tmp/dists/stable/Release.gpg" --detach-sign "$tmp/dists/stable/Release"
+        gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" \
+            --output "$tmp/dists/stable/InRelease" --clearsign "$tmp/dists/stable/Release"
+    fi
 fi
 
 rm "$tmp/Packages.all" "$tmp/package-versions.tsv" "$tmp/signing-key.gpg"

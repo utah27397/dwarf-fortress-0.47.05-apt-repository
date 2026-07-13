@@ -37,6 +37,20 @@ for deb in "$repository_dir"/pool/main/*.deb; do
     gpgv --keyring "$keyring" "$signature" "$deb"
 done
 
+if [ "${REQUIRE_RELEASE_SIGNATURES:-0}" = 1 ]; then
+    for signed_metadata in \
+        "$repository_dir/dists/stable/InRelease" \
+        "$repository_dir/dists/stable/Release.gpg"; do
+        [ -s "$signed_metadata" ] || {
+            echo "missing signed repository metadata: $signed_metadata" >&2
+            exit 1
+        }
+    done
+    gpgv --keyring "$keyring" "$repository_dir/dists/stable/InRelease"
+    gpgv --keyring "$keyring" "$repository_dir/dists/stable/Release.gpg" \
+        "$repository_dir/dists/stable/Release"
+fi
+
 while IFS="$(printf '\t')" read -r package repository architecture; do
     case "$package" in
         ''|'#'*) continue ;;

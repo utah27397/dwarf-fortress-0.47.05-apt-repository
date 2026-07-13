@@ -26,8 +26,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@v7
       - name: Fetch package releases
@@ -35,11 +33,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: make fetch
       - name: Import repository signing key
-        if: ${{ env.APT_SIGNING_KEY != '' }}
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
+          test -n "$APT_SIGNING_KEY"
           printf '%s' "$APT_SIGNING_KEY" | gpg --batch --import
-          echo "APT_SIGNING_KEY_ID=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == \"fpr\" { print $10; exit }')" >> "$GITHUB_ENV"
+          private_fingerprint=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          public_fingerprint=$(gpg --batch --with-colons --show-keys keys/df04705-signing-public.asc | awk -F: '$1 == "fpr" { print $10; exit }')
+          test -n "$private_fingerprint"
+          test "$private_fingerprint" = "$public_fingerprint"
+          echo "APT_SIGNING_KEY_ID=$private_fingerprint" >> "$GITHUB_ENV"
       - name: Build and verify repository
+        env:
+          APT_SIGNING_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
+          REQUIRE_RELEASE_SIGNATURES: 1
         run: make check
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
