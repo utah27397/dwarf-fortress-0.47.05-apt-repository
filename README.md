@@ -12,7 +12,9 @@ package name, architecture, and internal dependency constraints, builds standard
 `pool/` and `dists/` trees, and publishes them. It runs after relevant changes,
 on demand, and daily so new package releases are picked up automatically. If an
 input contains multiple builds of a package, the newest one according to Debian
-version ordering is published.
+version ordering is published. Every selected package must also have a committed
+detached signature that verifies against `keys/df04705-signing-public.asc`.
+Unsigned or changed release assets cause the publication build to fail.
 
 ## Install
 
@@ -33,6 +35,16 @@ sudo apt install dwarf-fortress-0.47.05 dfhack-0.47.05+r8 \
 
 For an intentionally unsigned deployment, add `trusted=yes` to the source
 options instead. Signed metadata is strongly preferred.
+
+Detached package signatures and the public key are published with the APT
+repository. Verify a downloaded package independently with:
+
+```sh
+curl -LO https://utah27397.github.io/dwarf-fortress-0.47.05-apt-repository/df04705-signing-public.asc
+curl -LO "https://utah27397.github.io/dwarf-fortress-0.47.05-apt-repository/pool/main/${package}.deb.asc"
+gpg --import df04705-signing-public.asc
+gpg --verify "${package}.deb.asc" "${package}.deb"
+```
 
 ## Build Locally
 

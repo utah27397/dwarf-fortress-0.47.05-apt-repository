@@ -4,15 +4,37 @@ set -eu
 repository_dir=${1:-public}
 config_file=${PACKAGES_CONFIG:-config/packages.tsv}
 packages_file=$repository_dir/dists/stable/main/binary-amd64/Packages
+public_key=$repository_dir/df04705-signing-public.asc
+
+for command in gpg gpgv; do
+    command -v "$command" >/dev/null 2>&1 || {
+        echo "$command is required" >&2
+        exit 1
+    }
+done
 
 for required in \
     "$repository_dir/dists/stable/Release" \
     "$repository_dir/dists/stable/main/binary-amd64/Packages.gz" \
-    "$repository_dir/dists/stable/main/binary-all/Packages.gz"; do
+    "$repository_dir/dists/stable/main/binary-all/Packages.gz" \
+    "$public_key"; do
     [ -s "$required" ] || {
         echo "missing or empty repository file: $required" >&2
         exit 1
     }
+done
+
+keyring=$(mktemp "${TMPDIR:-/tmp}/df04705-signing-key.XXXXXX.gpg")
+trap 'rm -f "$keyring"' EXIT HUP INT TERM
+gpg --batch --yes --dearmor --output "$keyring" "$public_key"
+
+for deb in "$repository_dir"/pool/main/*.deb; do
+    signature=$deb.asc
+    [ -s "$signature" ] || {
+        echo "missing detached package signature: $signature" >&2
+        exit 1
+    }
+    gpgv --keyring "$keyring" "$signature" "$deb"
 done
 
 while IFS="$(printf '\t')" read -r package repository architecture; do
@@ -34,3 +56,6 @@ while IFS= read -r filename; do
 done <<EOF
 $(awk '$1 == "Filename:" { print $2 }' "$packages_file")
 EOF
+
+rm -f "$keyring"
+trap - EXIT HUP INT TERM

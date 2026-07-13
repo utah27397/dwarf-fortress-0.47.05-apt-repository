@@ -5,8 +5,10 @@ package_dir=${1:-packages}
 output_dir=${2:-public}
 config_file=${PACKAGES_CONFIG:-config/packages.tsv}
 release_config=${RELEASE_CONFIG:-config/apt-ftparchive.conf}
+signature_dir=${SIGNATURE_DIR:-signatures}
+public_key=${PUBLIC_KEY:-keys/df04705-signing-public.asc}
 
-for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gzip xz; do
+for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gpg gpgv gzip xz; do
     command -v "$command" >/dev/null 2>&1 || {
         echo "$command is required" >&2
         exit 1
@@ -17,11 +19,17 @@ done
     echo "package directory does not exist: $package_dir" >&2
     exit 1
 }
+[ -r "$public_key" ] || {
+    echo "public signing key does not exist or is unreadable: $public_key" >&2
+    exit 1
+}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/apt-repository.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 mkdir -p "$tmp/pool/main" "$tmp/dists/stable/main/binary-amd64" "$tmp/dists/stable/main/binary-all"
 : > "$tmp/package-versions.tsv"
+gpg --batch --yes --dearmor --output "$tmp/signing-key.gpg" "$public_key"
+cp "$public_key" "$tmp/df04705-signing-public.asc"
 
 expected_count=0
 while IFS="$(printf '\t')" read -r package repository architecture; do
@@ -50,7 +58,14 @@ while IFS="$(printf '\t')" read -r package repository architecture; do
         exit 1
     fi
     echo "selected $package $selected_version ($architecture)"
+    signature=$signature_dir/$(basename "$selected_deb").asc
+    [ -r "$signature" ] || {
+        echo "missing detached signature: $signature" >&2
+        exit 1
+    }
+    gpgv --keyring "$tmp/signing-key.gpg" "$signature" "$selected_deb"
     cp "$selected_deb" "$tmp/pool/main/"
+    cp "$signature" "$tmp/pool/main/"
     printf '%s\t%s\n' "$package" "$selected_version" >> "$tmp/package-versions.tsv"
 done < "$config_file"
 
@@ -105,7 +120,7 @@ if [ -n "${APT_SIGNING_KEY_ID:-}" ]; then
         --output "$tmp/dists/stable/InRelease" "$tmp/dists/stable/Release"
 fi
 
-rm "$tmp/Packages.all" "$tmp/package-versions.tsv"
+rm "$tmp/Packages.all" "$tmp/package-versions.tsv" "$tmp/signing-key.gpg"
 rm -rf "$output_dir"
 mv "$tmp" "$output_dir"
 trap - EXIT HUP INT TERM

@@ -9,7 +9,9 @@ on:
     paths:
       - '.github/workflows/pages.yml'
       - 'config/**'
+      - 'keys/**'
       - 'scripts/**'
+      - 'signatures/**'
       - 'Makefile'
 
 permissions:
