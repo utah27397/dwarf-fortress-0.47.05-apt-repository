@@ -6,15 +6,19 @@ output_dir=${2:-public}
 config_file=${PACKAGES_CONFIG:-config/packages.tsv}
 release_config=${RELEASE_CONFIG:-config/apt-ftparchive.conf}
 signature_dir=${SIGNATURE_DIR:-signatures}
+signature_allowlist=${PACKAGE_SIGNATURE_ALLOWLIST:-config/package-signing-allowlist.tsv}
 public_key=${PUBLIC_KEY:-keys/df04705-signing-public.asc}
 source_list=${SOURCE_LIST:-config/df04705-packaging.sources}
 
-if [ "${REQUIRE_RELEASE_SIGNATURES:-0}" = 1 ] && [ -z "${APT_SIGNING_KEY_ID:-}" ]; then
-    echo "APT_SIGNING_KEY_ID is required for this build" >&2
-    exit 1
+if [ "${REQUIRE_RELEASE_SIGNATURES:-0}" = 1 ] ||
+    [ "${GENERATE_MISSING_PACKAGE_SIGNATURES:-0}" = 1 ]; then
+    if [ -z "${APT_SIGNING_KEY_ID:-}" ]; then
+        echo "APT_SIGNING_KEY_ID is required for signing" >&2
+        exit 1
+    fi
 fi
 
-for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gpg gpgv gzip xz; do
+for command in apt-ftparchive dpkg dpkg-deb dpkg-scanpackages gpg gpgv gzip sha256sum xz; do
     command -v "$command" >/dev/null 2>&1 || {
         echo "$command is required" >&2
         exit 1
@@ -70,10 +74,44 @@ while IFS="$(printf '\t')" read -r package repository architecture; do
     fi
     echo "selected $package $selected_version ($architecture)"
     signature=$signature_dir/$(basename "$selected_deb").asc
-    [ -r "$signature" ] || {
-        echo "missing detached signature: $signature" >&2
-        exit 1
-    }
+    if [ ! -r "$signature" ]; then
+        if [ "${GENERATE_MISSING_PACKAGE_SIGNATURES:-0}" != 1 ]; then
+            echo "missing detached signature: $signature" >&2
+            exit 1
+        fi
+        [ -r "$signature_allowlist" ] || {
+            echo "package signature allowlist does not exist or is unreadable: $signature_allowlist" >&2
+            exit 1
+        }
+
+        filename=$(basename "$selected_deb")
+        approved_sha256=$(awk -F '\t' -v filename="$filename" \
+            '$1 == filename { print $2; exit }' "$signature_allowlist")
+        [ -n "$approved_sha256" ] || {
+            echo "package is not approved for automatic signing: $filename" >&2
+            exit 1
+        }
+        approved_sha256=$(printf '%s' "$approved_sha256" | tr '[:upper:]' '[:lower:]')
+        actual_sha256=$(sha256sum "$selected_deb" | awk '{ print $1 }')
+        if [ "$actual_sha256" != "$approved_sha256" ]; then
+            echo "package SHA-256 does not match signing approval: $filename" >&2
+            echo "expected: $approved_sha256" >&2
+            echo "actual:   $actual_sha256" >&2
+            exit 1
+        fi
+
+        mkdir -p "$tmp/generated-signatures"
+        signature=$tmp/generated-signatures/$filename.asc
+        if [ -n "${APT_SIGNING_PASSPHRASE:-}" ]; then
+            printf '%s' "$APT_SIGNING_PASSPHRASE" | gpg --batch --yes \
+                --pinentry-mode loopback --passphrase-fd 0 \
+                --local-user "$APT_SIGNING_KEY_ID" --armor \
+                --output "$signature" --detach-sign "$selected_deb"
+        else
+            gpg --batch --yes --local-user "$APT_SIGNING_KEY_ID" --armor \
+                --output "$signature" --detach-sign "$selected_deb"
+        fi
+    fi
     gpgv --keyring "$tmp/signing-key.gpg" "$signature" "$selected_deb"
     cp "$selected_deb" "$tmp/pool/main/"
     cp "$signature" "$tmp/pool/main/"
@@ -141,6 +179,7 @@ if [ -n "${APT_SIGNING_KEY_ID:-}" ]; then
 fi
 
 rm "$tmp/Packages.all" "$tmp/package-versions.tsv" "$tmp/signing-key.gpg"
+rm -rf "$tmp/generated-signatures"
 rm -rf "$output_dir"
 mv "$tmp" "$output_dir"
 trap - EXIT HUP INT TERM

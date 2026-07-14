@@ -1,5 +1,6 @@
 # Debian package name	GitHub repository	architecture
 dwarf-fortress-0.47.05	utah27397/dwarf-fortress-0.47.05-linux-x86_64-packaging	amd64
 dfhack-0.47.05+r8	utah27397/dfhack-0.47.05r8-linux-x86_64-packaging	amd64
+dfhack-custom-0.47.05+r8	utah27397/dfhack-custom-0.47.05r8-linux-x86_64-packaging	amd64
 dfhack-scripts-backport-0.47.05+r8	utah27397/dfhack-scripts-backport-0.47.05r8-linux-packaging	all
 dwarf-therapist-v41.2.5	utah27397/dwarf-therapist-v41.2.5-linux-x86_64-packaging	amd64
